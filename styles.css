@@ -230,6 +230,22 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--primary); 
 /* ---------- Calendar ---------- */
 .calhead { display: flex; align-items: center; gap: 4px; margin: 0 -8px 4px; }
 .calhead .month { flex: 1; font-size: 16px; font-weight: 500; padding-left: 8px; }
+.calview { margin: 4px 0 12px; }
+.week { display: flex; flex-direction: column; gap: 4px; }
+.wrow { display: flex; gap: 12px; align-items: flex-start; text-align: left; border: 0; background: var(--sc-low); color: inherit; border-radius: 12px; padding: 10px 12px; font: inherit; min-height: 56px; }
+.wrow.sel { background: var(--secondary-container); color: var(--on-secondary-container); }
+.wdate { display: flex; flex-direction: column; align-items: center; width: 40px; flex: none; }
+.wdate .wd { font-size: 12px; color: var(--on-surface-variant); text-transform: uppercase; letter-spacing: .04em; }
+.wdate .num { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 16px; }
+.wrow.today .num { background: var(--primary); color: var(--on-primary); font-weight: 500; }
+.wmeals { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
+.wline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.wline .ws { font-size: 12px; color: var(--on-surface-variant); width: 68px; flex: none; }
+.wline .meal { font-size: 13px; background: var(--primary-container); color: var(--on-primary-container); border-radius: 6px; padding: 1px 8px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wline .meal.out { background: var(--tertiary-container); color: var(--on-tertiary-container); }
+.wrow.sel .wline .meal { background: var(--surface); color: var(--on-surface); }
+.wempty { font-size: 13px; color: var(--on-surface-variant); padding-top: 6px; }
+.day.solo { margin-top: 0; }
 .calgrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
 .calgrid .dow { text-align: center; font-size: 12px; color: var(--on-surface-variant); font-weight: 500; padding: 6px 0; }
 .cell {

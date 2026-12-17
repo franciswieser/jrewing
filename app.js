@@ -219,6 +219,7 @@ const ui = {
   sort: localStorage.getItem('jrewing.sort') || 'name',
   calMonth: (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })(),
   selDay: today(),
+  calView: localStorage.getItem('jrewing.calView') || 'month',
   statsRange: 'all'
 };
 const view = $('#view');
@@ -571,45 +572,108 @@ function openRecipeEditor(id = null, { onSaved, presetName = '' } = {}) {
 /* =========================================================
    CALENDAR
    ========================================================= */
+const weekStart = ds => ymd(addDays(parseYmd(ds), -((parseYmd(ds).getDay() + 6) % 7))); // Monday
+function setSelDay(ds) {
+  ui.selDay = ds;
+  const d = parseYmd(ds); ui.calMonth = new Date(d.getFullYear(), d.getMonth(), 1);
+}
+function calStep(dir) {
+  if (ui.calView === 'month') {
+    const m = ui.calMonth; ui.calMonth = new Date(m.getFullYear(), m.getMonth() + dir, 1);
+    // keep the selected day inside the shown month
+    const sel = parseYmd(ui.selDay);
+    if (sel.getMonth() !== ui.calMonth.getMonth() || sel.getFullYear() !== ui.calMonth.getFullYear()) {
+      const last = new Date(ui.calMonth.getFullYear(), ui.calMonth.getMonth() + 1, 0).getDate();
+      ui.selDay = ymd(new Date(ui.calMonth.getFullYear(), ui.calMonth.getMonth(), Math.min(sel.getDate(), last)));
+    }
+  } else setSelDay(ymd(addDays(parseYmd(ui.selDay), ui.calView === 'week' ? 7 * dir : dir)));
+  renderCalendar();
+}
 function renderCalendar() {
-  const m = ui.calMonth;
-  const first = new Date(m.getFullYear(), m.getMonth(), 1);
-  const start = addDays(first, -((first.getDay() + 6) % 7)); // weeks start Monday
-  const t = today();
-  const cells = [];
-  for (let i = 0; i < 42; i++) {
-    const d = addDays(start, i);
-    if (i === 35 && d.getMonth() !== m.getMonth()) break;
-    const ds = ymd(d), meals = mealsOn(ds);
-    cells.push(`<button class="cell press ${d.getMonth() !== m.getMonth() ? 'other' : ''} ${ds === t ? 'today' : ''} ${ds === ui.selDay ? 'sel' : ''}" data-day="${ds}">
-      <span class="num">${d.getDate()}</span>
-      ${meals.slice(0, 2).map(p => `<span class="meal ${p.out ? 'out' : ''}">${esc(entryName(p))}</span>`).join('')}
-      ${meals.length > 2 ? `<span class="more">+${meals.length - 2}</span>` : ''}
-    </button>`);
+  const v = ui.calView, t = today(), sel = ui.selDay;
+  const VIEWS = [['month', 'Month'], ['week', 'Week'], ['day', 'Day']];
+  let title, body = '', prevLbl, nextLbl;
+  if (v === 'month') {
+    const m = ui.calMonth;
+    const first = new Date(m.getFullYear(), m.getMonth(), 1);
+    const start = addDays(first, -((first.getDay() + 6) % 7)); // weeks start Monday
+    const cells = [];
+    for (let i = 0; i < 42; i++) {
+      const d = addDays(start, i);
+      if (i === 35 && d.getMonth() !== m.getMonth()) break;
+      const ds = ymd(d), meals = mealsOn(ds);
+      cells.push(`<button class="cell press ${d.getMonth() !== m.getMonth() ? 'other' : ''} ${ds === t ? 'today' : ''} ${ds === sel ? 'sel' : ''}" data-day="${ds}">
+        <span class="num">${d.getDate()}</span>
+        ${meals.slice(0, 2).map(p => `<span class="meal ${p.out ? 'out' : ''}">${esc(entryName(p))}</span>`).join('')}
+        ${meals.length > 2 ? `<span class="more">+${meals.length - 2}</span>` : ''}
+      </button>`);
+    }
+    const dows = [...Array(7)].map((_, i) => addDays(new Date(2024, 0, 1), i).toLocaleDateString(undefined, { weekday: 'narrow' }));
+    title = first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    prevLbl = 'Previous month'; nextLbl = 'Next month';
+    body = `<div class="calgrid" id="calBody">${dows.map(d => `<div class="dow">${d}</div>`).join('')}${cells.join('')}</div>`;
+  } else if (v === 'week') {
+    const ws = weekStart(sel), days = [...Array(7)].map((_, i) => ymd(addDays(parseYmd(ws), i)));
+    const a = parseYmd(days[0]), b = parseYmd(days[6]);
+    title = a.getMonth() === b.getMonth()
+      ? `${a.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} – ${b.getDate()}, ${b.getFullYear()}`
+      : `${a.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} – ${b.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    prevLbl = 'Previous week'; nextLbl = 'Next week';
+    const weekIngs = ingredientsForDates(days);
+    body = `<div class="week" id="calBody">${days.map(ds => {
+      const meals = mealsOn(ds);
+      const slots = [...new Set(meals.map(p => p.slot))].sort((x, y) => slotIdx(x) - slotIdx(y));
+      return `<button class="wrow press ${ds === t ? 'today' : ''} ${ds === sel ? 'sel' : ''}" data-day="${ds}">
+        <span class="wdate"><span class="wd">${esc(fmtDay(ds, { weekday: 'short' }))}</span><span class="num">${parseYmd(ds).getDate()}</span></span>
+        <span class="wmeals">${slots.length ? slots.map(sid => `<span class="wline"><span class="ws">${esc(slotDef(sid).name)}</span>${mealsOn(ds, sid).map(p => `<span class="meal ${p.out ? 'out' : ''}">${esc(entryName(p))}</span>`).join('')}</span>`).join('')
+          : '<span class="wempty">Nothing planned</span>'}</span>
+      </button>`;
+    }).join('')}</div>
+    ${weekIngs.length ? `<div class="row wrap" style="margin-top:12px"><button class="btn tonal press" id="shopWeek">${icon('cart')}Shopping list for this week (${weekIngs.length})</button></div>` : ''}`;
+  } else {
+    title = fmtDay(sel, { weekday: 'long', day: 'numeric', month: 'long', ...(sel.slice(0, 4) !== t.slice(0, 4) && { year: 'numeric' }) });
+    prevLbl = 'Previous day'; nextLbl = 'Next day';
   }
-  const dows = [...Array(7)].map((_, i) => addDays(new Date(2024, 0, 1), i).toLocaleDateString(undefined, { weekday: 'narrow' }));
   view.innerHTML = `
+    <div class="segmented calview" id="calView">${VIEWS.map(([k, l]) => `<button type="button" class="${v === k ? 'on' : ''}" data-v="${k}">${v === k ? icon('check') : ''}${l}</button>`).join('')}</div>
     <div class="calhead">
-      <div class="month">${first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</div>
+      <div class="month">${esc(title)}</div>
       <button class="btn text press" id="todayBtn">Today</button>
-      <button class="icon-btn press" id="prevM" aria-label="Previous month">${icon('left')}</button>
-      <button class="icon-btn press" id="nextM" aria-label="Next month">${icon('right')}</button>
+      <button class="icon-btn press" id="prevM" aria-label="${prevLbl}">${icon('left')}</button>
+      <button class="icon-btn press" id="nextM" aria-label="${nextLbl}">${icon('right')}</button>
     </div>
-    <div class="calgrid">${dows.map(d => `<div class="dow">${d}</div>`).join('')}${cells.join('')}</div>
-    <div class="day" id="dayPanel"></div>`;
-  $('#prevM').onclick = () => { ui.calMonth = new Date(m.getFullYear(), m.getMonth() - 1, 1); renderCalendar(); };
-  $('#nextM').onclick = () => { ui.calMonth = new Date(m.getFullYear(), m.getMonth() + 1, 1); renderCalendar(); };
-  $('#todayBtn').onclick = () => { ui.selDay = today(); const n = new Date(); ui.calMonth = new Date(n.getFullYear(), n.getMonth(), 1); renderCalendar(); };
-  $('.calgrid').onclick = e => {
+    ${body}
+    <div class="day ${v === 'day' ? 'solo' : ''}" id="dayPanel"></div>`;
+  $('#calView').onclick = e => {
+    const b = e.target.closest('[data-v]'); if (!b || b.dataset.v === v) return;
+    ui.calView = b.dataset.v; localStorage.setItem('jrewing.calView', ui.calView);
+    setSelDay(ui.selDay); renderCalendar();
+  };
+  $('#prevM').onclick = () => calStep(-1);
+  $('#nextM').onclick = () => calStep(1);
+  $('#todayBtn').onclick = () => { setSelDay(today()); renderCalendar(); };
+  $('#calBody')?.addEventListener('click', e => {
     const c = e.target.closest('[data-day]'); if (!c) return;
-    ui.selDay = c.dataset.day;
-    const d = parseYmd(ui.selDay);
-    if (d.getMonth() !== m.getMonth()) ui.calMonth = new Date(d.getFullYear(), d.getMonth(), 1);
+    setSelDay(c.dataset.day);
     renderCalendar();
     $('#dayPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  };
+  });
+  $('#shopWeek')?.addEventListener('click', () => {
+    const ws = weekStart(sel);
+    Object.assign(db.shopping, { range: 'custom', from: ws, to: ymd(addDays(parseYmd(ws), 6)) }); save(); goTab('shopping');
+  });
   renderDayPanel();
 }
+// Swipe left/right on the calendar to go to the next/previous month, week or day.
+(() => {
+  let x0 = null, y0 = 0;
+  view.addEventListener('touchstart', e => { x0 = ui.tab === 'calendar' && !e.target.closest('input,select,textarea') ? e.touches[0].clientX : null; y0 = e.touches[0].clientY; }, { passive: true });
+  view.addEventListener('touchend', e => {
+    if (x0 == null) return;
+    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null;
+    if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) calStep(dx < 0 ? 1 : -1);
+  }, { passive: true });
+})();
 
 function renderDayPanel() {
   const d = ui.selDay;
@@ -618,7 +682,7 @@ function renderDayPanel() {
   const ings = ingredientsForDates([d]);
   const el = $('#dayPanel');
   el.innerHTML = `
-    <h2>${esc(fmtDay(d, { weekday: 'long', day: 'numeric', month: 'long' }))}</h2>
+    ${ui.calView === 'day' ? '' : `<h2>${esc(fmtDay(d, { weekday: 'long', day: 'numeric', month: 'long' }))}</h2>`}
     ${slotIds.map(sid => {
       const sd = slotDef(sid), meals = mealsOn(d, sid);
       return `<div class="slot">
@@ -650,7 +714,7 @@ function renderDayPanel() {
         <button class="btn outlined press" id="shareDay">${icon('share')}Share</button>
       </div>` : ''}
     <span class="label">Export</span>
-    <button class="btn outlined press" id="icsMonth">${icon('event')}Download month as .ics</button>`;
+    <button class="btn outlined press" id="icsMonth">${icon('event')}Download ${ui.calView} as .ics</button>`;
 
   el.onclick = e => {
     const rm = e.target.closest('[data-rm]'), add = e.target.closest('[data-addto]'), g = e.target.closest('[data-gcal]'), o = e.target.closest('[data-open]'), eo = e.target.closest('[data-editout]');
@@ -663,9 +727,10 @@ function renderDayPanel() {
   $('#shopDay') && ($('#shopDay').onclick = () => { Object.assign(db.shopping, { range: 'custom', from: d, to: d }); save(); goTab('shopping'); });
   $('#shareDay') && ($('#shareDay').onclick = () => shareText(`Shopping for ${fmtDay(d)}:\n` + ings.map(i => `• ${i.name}`).join('\n')));
   $('#icsMonth').onclick = () => {
-    const m = ui.calMonth;
-    const from = ymd(m), to = ymd(new Date(m.getFullYear(), m.getMonth() + 1, 0));
-    downloadIcs(from, to, `meals-${from.slice(0, 7)}.ics`);
+    const m = ui.calMonth, v = ui.calView;
+    if (v === 'month') { const from = ymd(m); downloadIcs(from, ymd(new Date(m.getFullYear(), m.getMonth() + 1, 0)), `meals-${from.slice(0, 7)}.ics`); }
+    else if (v === 'week') { const ws = weekStart(d); downloadIcs(ws, ymd(addDays(parseYmd(ws), 6)), `meals-week-${ws}.ics`); }
+    else downloadIcs(d, d, `meals-${d}.ics`);
   };
 }
 
