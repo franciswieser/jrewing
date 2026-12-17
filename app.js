@@ -35,6 +35,8 @@ const P = {
   heartO: 'M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z',
   star: 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
   camera: 'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2 7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z',
+  upload: 'M5 20h14v-2H5v2zm0-10h4v6h6v-6h4l-7-7-7 7z',
+  download: 'M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z',
   del: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
   edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
   share: 'M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z',
@@ -50,9 +52,9 @@ const icon = (n, cls = '') => `<svg viewBox="0 0 24 24"${cls ? ` class="${cls}"`
 // ---------- storage ----------
 const KEY = 'jrewing.v1';
 const DEFAULT_SLOTS = [
-  { id: 'breakfast', name: 'Breakfast', time: '08:00', on: true },
-  { id: 'lunch', name: 'Lunch', time: '12:30', on: true },
-  { id: 'dinner', name: 'Dinner', time: '19:00', on: true }
+  { id: 'breakfast', name: 'Breakfast', on: true },
+  { id: 'lunch', name: 'Lunch', on: true },
+  { id: 'dinner', name: 'Dinner', on: true }
 ];
 const defaultDb = () => ({
   version: 3,
@@ -61,14 +63,15 @@ const defaultDb = () => ({
   recipes: [],       // {id, name, tags[], ingredientIds[], notes, fav, rating 0-5, createdAt}
   plan: [],          // {id, date:'YYYY-MM-DD', slot, recipeId} or {id, date, slot, out:true, place}
   shopping: { range: '7', from: '', to: '', checked: {}, extras: [] },
-  settings: { slots: DEFAULT_SLOTS.map(s => ({ ...s })), gcalTimed: true }
+  settings: { slots: DEFAULT_SLOTS.map(s => ({ ...s })) }
 });
 function migrate(d) {
   const base = defaultDb();
   const out = { ...base, ...d, shopping: { ...base.shopping, ...d.shopping }, settings: { ...base.settings, ...d.settings } };
-  delete out.settings.eventTime; delete out.photos;
+  delete out.settings.eventTime; delete out.settings.gcalTimed; delete out.photos;
   if (!Array.isArray(out.settings.slots) || !out.settings.slots.length) out.settings.slots = base.settings.slots;
   out.recipes.forEach(r => { r.fav = !!r.fav; r.rating = +r.rating || 0; r.tags ||= []; r.ingredientIds ||= []; });
+  out.settings.slots.forEach(s => { delete s.time; });
   out.plan.forEach(p => { if (!p.slot) p.slot = 'dinner'; });
   if ((d.version || 1) < 3) { const b = out.settings.slots.find(x => x.id === 'breakfast'); if (b) b.on = true; }
   out.version = 3;
@@ -166,7 +169,7 @@ function getOrCreateIngredient(name) {
   if (!i) { i = { id: uid(), name }; db.ingredients.push(i); }
   return i;
 }
-const slotDef = id => db.settings.slots.find(s => s.id === id) || { id, name: id, time: '19:00', on: true };
+const slotDef = id => db.settings.slots.find(s => s.id === id) || { id, name: id, on: true };
 const slotIdx = id => { const i = db.settings.slots.findIndex(s => s.id === id); return i < 0 ? 99 : i; };
 const activeSlots = () => db.settings.slots.filter(s => s.on);
 const bySlot = (a, b) => slotIdx(a.slot) - slotIdx(b.slot);
@@ -331,11 +334,16 @@ function recipeCard(r) {
 function renderRecipeList() {
   const el = $('#recipeList');
   if (!db.recipes.length) {
-    el.innerHTML = `<div class="empty">${icon('book')}<b>No recipes yet</b>Tap “New recipe” to add the first dish you cooked.</div>`;
+    el.innerHTML = `<div class="empty">${icon('book')}<b>No recipes yet</b>Tap “New recipe” to add the first dish you cooked.
+      <div style="margin-top:24px"><button class="btn outlined press" id="emptyRestore">${icon('upload')}Restore from backup</button></div>
+      <div class="tiny" style="margin-top:8px">Had the app before? Pick your backup file to get everything back.</div></div>`;
+    $('#emptyRestore').onclick = () => $('#importFile').click();
     return;
   }
   const list = sortRecipes(filterRecipes(ui.recipeQuery, ui.recipeTag, ui.favOnly), ui.sort);
-  el.innerHTML = list.length ? list.map(recipeCard).join('') : `<div class="empty">No matching recipes.</div>`;
+  el.innerHTML = backupReminderHtml() + (list.length ? list.map(recipeCard).join('') : `<div class="empty">No matching recipes.</div>`);
+  $('#remindBackup')?.addEventListener('click', e => { e.stopPropagation(); exportBackup().then(renderRecipeList); });
+  $('#remindLater')?.addEventListener('click', e => { e.stopPropagation(); localStorage.setItem(SNOOZE_KEY, Date.now()); renderRecipeList(); });
   el.onclick = e => {
     const f = e.target.closest('[data-fav]');
     if (f) { toggleFav(f.dataset.fav); renderRecipeList(); return; }
@@ -615,7 +623,7 @@ function renderDayPanel() {
       const sd = slotDef(sid), meals = mealsOn(d, sid);
       return `<div class="slot">
         <div class="slot-head">
-          <span class="name">${esc(sd.name)}<span class="time">${db.settings.gcalTimed ? esc(sd.time) : ''}</span></span>
+          <span class="name">${esc(sd.name)}</span>
           ${meals.length ? `<button class="icon-btn press" data-gcal="${sid}" aria-label="Add ${esc(sd.name)} to Google Calendar">${icon('event')}</button>` : ''}
           <button class="btn tonal press" data-addto="${sid}">${icon('add')}Add</button>
         </div>
@@ -753,19 +761,12 @@ function eventFor(date, slot) {
     + (ingNames.length ? `\n\nIngredients: ${ingNames.join(', ')}` : '');
   return { title, details };
 }
-function eventTimes(date, slot) {
-  if (!db.settings.gcalTimed) return { allDay: true, start: compact(date), end: compact(ymd(addDays(parseYmd(date), 1))) };
-  const [h, mi] = (slotDef(slot).time || '19:00').split(':').map(Number);
-  const s = parseYmd(date); s.setHours(h, mi);
-  const e = new Date(s.getTime() + 60 * 60000);
-  const f = d => `${compact(ymd(d))}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
-  return { allDay: false, start: f(s), end: f(e) };
-}
+// Events are all-day: meals have no fixed times, only a slot name in the title.
+const eventTimes = date => ({ start: compact(date), end: compact(ymd(addDays(parseYmd(date), 1))) });
 function gcalUrl(date, slot) {
   const { title, details } = eventFor(date, slot);
-  const { start, end, allDay } = eventTimes(date, slot);
+  const { start, end } = eventTimes(date);
   const p = new URLSearchParams({ action: 'TEMPLATE', text: title, details, dates: `${start}/${end}` });
-  if (!allDay) p.set('ctz', Intl.DateTimeFormat().resolvedOptions().timeZone);
   return `https://calendar.google.com/calendar/render?${p}`;
 }
 const icsEsc = s => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
@@ -778,14 +779,12 @@ function downloadIcs(from, to, filename) {
   const groups = [...new Set(db.plan.filter(p => p.date >= from && p.date <= to && validEntry(p)).map(p => `${p.date}|${p.slot}`))].sort();
   if (!groups.length) { toast('No meals planned in that range'); return; }
   const now = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Jrewing//Meal plan//EN', 'CALSCALE:GREGORIAN'];
   groups.forEach(g => {
     const [d, slot] = g.split('|');
-    const { title, details } = eventFor(d, slot), t = eventTimes(d, slot);
+    const { title, details } = eventFor(d, slot), t = eventTimes(d);
     lines.push('BEGIN:VEVENT', `UID:meal-${d}-${slot}@jrewing`, `DTSTAMP:${now}`,
-      t.allDay ? `DTSTART;VALUE=DATE:${t.start}` : `DTSTART;TZID=${tz}:${t.start}`,
-      t.allDay ? `DTEND;VALUE=DATE:${t.end}` : `DTEND;TZID=${tz}:${t.end}`,
+      `DTSTART;VALUE=DATE:${t.start}`, `DTEND;VALUE=DATE:${t.end}`,
       `SUMMARY:${icsEsc(title)}`, `DESCRIPTION:${icsEsc(details)}`, 'TRANSP:TRANSPARENT', 'END:VEVENT');
   });
   lines.push('END:VCALENDAR');
@@ -897,6 +896,16 @@ function barList(rows, max) {
       <div class="track"><div class="fill" style="width:${m ? (r.v / m) * 100 : 0}%"></div></div>
       <span class="c">${r.v}</span></div>`).join('')}</div>`;
 }
+// Two-part bars: home-cooked (primary) vs eating out (tertiary), scaled to the largest total.
+function splitBars(rows) {
+  if (!rows.some(r => r.a + r.b)) return '<p class="muted small">Nothing yet.</p>';
+  const m = Math.max(...rows.map(r => r.a + r.b));
+  return `<div class="legend"><span><i class="sw home"></i>Home-cooked</span><span><i class="sw out"></i>Eating out</span></div>
+    <div class="bars">${rows.map(r => `
+    <div class="bar-row" title="${esc(r.k)}: ${r.a} home-cooked, ${r.b} eating out"><span class="n">${esc(r.k)}</span>
+      <div class="track split">${r.a ? `<div class="fill" style="width:${(r.a / m) * 100}%"></div>` : ''}${r.b ? `<div class="fill out" style="width:${(r.b / m) * 100}%"></div>` : ''}</div>
+      <span class="c">${r.a} · ${r.b}</span></div>`).join('')}</div>`;
+}
 function renderStats() {
   const t = today();
   const ranges = [['all', 'All time'], ['365', '12 months'], ['90', '90 days'], ['30', '30 days']];
@@ -930,7 +939,31 @@ function renderStats() {
   const favs = db.recipes.filter(r => r.fav);
 
   const outs = outEntries().filter(p => p.date >= since);
-  const byPlace = {}; outs.forEach(p => { const k = p.place || 'Unspecified'; byPlace[k] = (byPlace[k] || 0) + 1; });
+  const byPlace = {}, lastAtPlace = {}, outSlot = {}, outDow = [0, 0, 0, 0, 0, 0, 0];
+  outs.forEach(p => {
+    const k = p.place || 'Unspecified';
+    byPlace[k] = (byPlace[k] || 0) + 1;
+    if (!lastAtPlace[k] || p.date > lastAtPlace[k]) lastAtPlace[k] = p.date;
+    outSlot[p.slot] = (outSlot[p.slot] || 0) + 1;
+    outDow[(parseYmd(p.date).getDay() + 6) % 7]++;
+  });
+  const places = Object.keys(byPlace).sort((a, b) => byPlace[b] - byPlace[a] || cmp(a, b));
+  const namedPlaces = places.filter(k => k !== 'Unspecified').length;
+  const lastOut = outEntries().reduce((m, p) => p.date > m ? p.date : m, '');
+  const sinceOut = lastOut ? daysBetween(lastOut, t) : null;
+  const homeShare = entries.length + outs.length ? Math.round(entries.length / (entries.length + outs.length) * 100) : 0;
+  // last up to 6 months inside the chosen range
+  const months = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i);
+    const key = ymd(d).slice(0, 7);
+    if (key + '-31' < since) continue;
+    months.push({ key, k: d.toLocaleDateString(undefined, { month: 'short', year: '2-digit' }),
+      a: entries.filter(p => p.date.startsWith(key)).length, b: outs.filter(p => p.date.startsWith(key)).length });
+  }
+  const slotRows = [...new Set([...Object.keys(bySlotCount), ...Object.keys(outSlot)])].sort((a, b) => slotIdx(a) - slotIdx(b))
+    .map(k => ({ k: slotDef(k).name, a: bySlotCount[k] || 0, b: outSlot[k] || 0 }));
+  const maxOutDow = Math.max(...outDow);
   const thisMonth = cookedEntries().filter(p => p.date >= t.slice(0, 8) + '01').length;
   const variety = entries.length ? Math.round((Object.keys(byRecipe).length / entries.length) * 100) : 0;
   const dowNames = [...Array(7)].map((_, i) => addDays(new Date(2024, 0, 1), i).toLocaleDateString(undefined, { weekday: 'short' }));
@@ -945,12 +978,11 @@ function renderStats() {
       <div class="tile"><div class="v">${db.recipes.length}</div><div class="k">Recipes · ${plural(favs.length, 'favorite')}</div></div>
       <div class="tile"><div class="v">${db.ingredients.length}</div><div class="k">Known ingredients</div></div>
       <div class="tile"><div class="v">${thisMonth}</div><div class="k">Dishes this month</div></div>
-      <div class="tile"><div class="v">${outs.length}</div><div class="k">Meals eaten out</div></div>
-      <div class="tile"><div class="v">${entries.length + outs.length ? Math.round(entries.length / (entries.length + outs.length) * 100) : 0}%</div><div class="k">Home-cooked share</div></div>
       <div class="tile"><div class="v">${current}<span class="small muted"> / ${longest}</span></div><div class="k">Day streak (now / best)</div></div>
     </div>
     ${entries.length ? `<p class="muted small">Variety: ${variety}% of cooked dishes were different recipes.</p>` : ''}
 
+    <h2 class="stats-h">${icon('book')}Cooking</h2>
     <div class="section-title">Most cooked dishes</div>
     ${barList(top(byRecipe, id => rec(id).name))}
 
@@ -961,10 +993,6 @@ function renderStats() {
     <div class="section-title">Most used ingredients</div>
     ${barList(top(byIng, ingName))}
 
-    <div class="section-title">By meal</div>
-    ${barList(Object.entries(bySlotCount).sort((a, b) => slotIdx(a[0]) - slotIdx(b[0])).map(([k, v]) => ({ k: slotDef(k).name, v })))}
-
-    ${outs.length ? `<div class="section-title">Where you ate out</div>${barList(top(byPlace, k => k))}` : ''}
 
     <div class="section-title">By tag</div>
     ${barList(top(byTag, k => k, 20))}
@@ -979,7 +1007,30 @@ function renderStats() {
       : '<p class="muted small">Everything was cooked in the last two weeks.</p>'}
 
     ${never.length ? `<div class="section-title">Never cooked yet</div>
-      <div class="chips">${never.map(r => `<span class="chip static">${esc(r.name)}</span>`).join('')}</div>` : ''}`;
+      <div class="chips">${never.map(r => `<span class="chip static">${esc(r.name)}</span>`).join('')}</div>` : ''}
+
+    <h2 class="stats-h">${icon('out')}Eating out</h2>
+    <div class="tiles">
+      <div class="tile out"><div class="v">${outs.length}</div><div class="k">Meals eaten out</div></div>
+      <div class="tile"><div class="v">${homeShare}%</div><div class="k">Home-cooked share</div></div>
+      <div class="tile"><div class="v">${namedPlaces}</div><div class="k">Different places</div></div>
+      <div class="tile"><div class="v">${sinceOut == null ? '–' : sinceOut}</div><div class="k">${sinceOut == null ? 'Never eaten out yet' : sinceOut === 0 ? 'Days since – today!' : 'Days since last time'}</div></div>
+    </div>
+
+    <div class="section-title">Home vs. out by month</div>
+    ${splitBars(months)}
+
+    <div class="section-title">Home vs. out by meal</div>
+    ${splitBars(slotRows)}
+
+    <div class="section-title">Eating out by weekday</div>
+    ${outs.length ? `<div class="week-bars">${outDow.map((v, i) => `
+      <div class="col" title="${dowNames[i]}: ${v}"><span class="val">${v}</span><div class="vbar out" style="height:${maxOutDow ? (v / maxOutDow) * 80 : 0}%"></div><span class="lbl">${dowNames[i]}</span></div>`).join('')}</div>`
+      : '<p class="muted small">Nothing yet.</p>'}
+
+    <div class="section-title">Where you ate out</div>
+    ${places.length ? `<div class="card"><ul class="list">${places.map(k => `<li><span class="grow">${k === 'Unspecified' ? '<span class="muted">No place given</span>' : esc(k)}<div class="tiny muted">last ${esc(fmtDay(lastAtPlace[k]))}</div></span><span class="small">${byPlace[k]}×</span></li>`).join('')}</ul></div>`
+      : '<p class="muted small">Plan “Eating out” in the calendar to track restaurants here.</p>'}`;
   $('#statRange').onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; ui.statsRange = b.dataset.r; renderStats(); };
 }
 
@@ -992,51 +1043,65 @@ function openMenu() {
     <h2>Settings</h2>
     <span class="label">Meals of the day</span>
     <div class="card" style="padding:4px 16px"><ul class="list" id="slotList">${db.settings.slots.map((sl, i) => `
-      <li><label class="row grow" style="gap:16px"><input type="checkbox" data-on="${i}" ${sl.on ? 'checked' : ''}>${esc(sl.name)}</label>
-        <input type="time" class="field" style="width:120px;min-height:44px" data-time="${i}" value="${esc(sl.time)}"></li>`).join('')}</ul></div>
-    <span class="label">Google Calendar events</span>
-    <div class="segmented" id="gcalMode">
-      <button type="button" class="${db.settings.gcalTimed ? 'on' : ''}" data-m="1">${db.settings.gcalTimed ? icon('check') : ''}At meal times</button>
-      <button type="button" class="${!db.settings.gcalTimed ? 'on' : ''}" data-m="0">${!db.settings.gcalTimed ? icon('check') : ''}All-day</button>
-    </div>
-    <button class="btn outlined block press" id="icsUpcoming" style="margin-top:12px">${icon('event')}Download upcoming meals (.ics)</button>
+      <li><label class="row grow" style="gap:16px"><input type="checkbox" data-on="${i}" ${sl.on ? 'checked' : ''}>${esc(sl.name)}</label></li>`).join('')}</ul></div>
+    <span class="label">Google Calendar</span>
+    <button class="btn outlined block press" id="icsUpcoming">${icon('event')}Download upcoming meals (.ics)</button>
     <span class="label">Your data</span>
     <div class="row wrap">
       <button class="btn tonal press" id="manageIngs">Ingredients</button>
       <button class="btn tonal press" id="manageTags">Tags</button>
     </div>
     <span class="label">Backup</span>
-    <p class="small muted" style="margin:0 0 8px">Everything is stored only on this device. Export a backup now and then – it includes photos.</p>
-    <div class="row wrap">
-      <button class="btn outlined press" id="exportJson">Export backup</button>
-      <button class="btn outlined press" id="importJson">Import backup</button>
+    <p class="small muted" style="margin:0 0 8px">Everything is stored only in this browser. Clearing Chrome's site data deletes it, so keep a backup somewhere safe, e.g. Google Drive. It contains recipes, ingredients, tags, calendar, shopping list, settings and photos.</p>
+    <p class="small" style="margin:0 0 12px"><b>Last backup:</b> ${esc(lastBackupText())}</p>
+    <button class="btn filled block press" id="exportJson">${icon('download')}${canShareFiles() ? 'Back up (save to Drive / Files)' : 'Back up (download file)'}</button>
+    <div class="row wrap" style="margin-top:8px">
+      ${canShareFiles() ? `<button class="btn outlined press" id="exportDl">${icon('download')}Download file</button>` : ''}
+      <button class="btn outlined press" id="importJson">${icon('upload')}Restore from backup</button>
     </div>
     <p class="tiny muted" id="storageInfo"></p>
     <div class="actions"><span class="spacer"></span><button class="btn text press" id="closeMenu">Done</button></div>`);
   $('#slotList', s).onchange = e => {
-    const on = e.target.dataset.on, tm = e.target.dataset.time;
+    const on = e.target.dataset.on;
     if (on !== undefined) {
       if (!e.target.checked && activeSlots().length === 1) { e.target.checked = true; toast('Keep at least one meal'); return; }
       db.settings.slots[on].on = e.target.checked;
     }
-    if (tm !== undefined && e.target.value) db.settings.slots[tm].time = e.target.value;
     save();
-  };
-  $('#gcalMode', s).onclick = e => {
-    const b = e.target.closest('[data-m]'); if (!b) return;
-    db.settings.gcalTimed = b.dataset.m === '1'; save(); openMenu();
   };
   $('#icsUpcoming', s).onclick = () => downloadIcs(today(), '9999-12-31', 'meals-upcoming.ics');
   $('#manageIngs', s).onclick = openIngredientManager;
   $('#manageTags', s).onclick = openTagManager;
-  $('#exportJson', s).onclick = exportBackup;
+  $('#exportJson', s).onclick = () => exportBackup().then(openMenu);
+  $('#exportDl', s)?.addEventListener('click', () => exportBackup({ download: true }).then(openMenu));
   $('#importJson', s).onclick = () => $('#importFile').click();
   $('#closeMenu', s).onclick = () => { closeSheet(); render(); };
   navigator.storage?.estimate?.().then(({ usage }) => {
     const el = $('#storageInfo', s); if (el && usage != null) el.textContent = `Using ${(usage / 1048576).toFixed(1)} MB on this device · ${thumbUrls.size} photos`;
   });
 }
-async function exportBackup() {
+// ---------- backup ----------
+const BACKUP_KEY = 'jrewing.lastBackup', SNOOZE_KEY = 'jrewing.backupSnooze';
+const lastBackupAt = () => +localStorage.getItem(BACKUP_KEY) || 0;
+function lastBackupText() {
+  const t = lastBackupAt(); if (!t) return 'never';
+  const days = Math.floor((Date.now() - t) / 864e5);
+  const when = new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  return days === 0 ? `today (${when})` : days === 1 ? `yesterday (${when})` : `${days} days ago (${when})`;
+}
+function backupReminderHtml() {
+  if (db.recipes.length < 3) return '';
+  const now = Date.now(), last = lastBackupAt(), snooze = +localStorage.getItem(SNOOZE_KEY) || 0;
+  if (now - last < 14 * 864e5 || now - snooze < 7 * 864e5) return '';
+  return `<div class="card" style="background:var(--tertiary-container);color:var(--on-tertiary-container)">
+    <div class="small"><b>${last ? `Last backup ${Math.floor((now - last) / 864e5)} days ago` : 'No backup yet'}</b><br>Your recipes live only in this browser. Save a backup so you can restore them anytime.</div>
+    <div class="row" style="margin-top:8px;justify-content:flex-end"><button class="btn text press" id="remindLater">Later</button><button class="btn tonal press" id="remindBackup">Back up now</button></div></div>`;
+}
+const backupFile = (text, type, ext) => new File([text], `jrewing-backup-${today()}.${ext}`, { type });
+const canShareFiles = () => {
+  try { return !!navigator.canShare && (navigator.canShare({ files: [backupFile('{}', 'application/json', 'json')] }) || navigator.canShare({ files: [backupFile('{}', 'text/plain', 'txt')] })); } catch { return false; }
+};
+async function exportBackup({ download = false } = {}) {
   toast('Preparing backup…');
   const photos = {};
   try {
@@ -1045,8 +1110,20 @@ async function exportBackup() {
       if (p) photos[id] = { full: await blobToDataUrl(p.full), thumb: await blobToDataUrl(p.thumb) };
     }
   } catch { /* export without photos */ }
-  downloadFile(JSON.stringify({ ...db, photos }), `jrewing-backup-${today()}.json`, 'application/json');
-  toast('Backup downloaded');
+  const text = JSON.stringify({ ...db, photos, app: 'jrewing', exportedAt: new Date().toISOString() });
+  if (!download && canShareFiles()) {
+    // Android share sheet: lets you save straight to Google Drive or Files. Some browsers only share .txt files.
+    let file = backupFile(text, 'application/json', 'json');
+    if (!navigator.canShare({ files: [file] })) file = backupFile(text, 'text/plain', 'txt');
+    try {
+      await navigator.share({ files: [file], title: 'Jrewing backup' });
+      localStorage.setItem(BACKUP_KEY, Date.now()); toast('Backup saved');
+    } catch (err) { if (err.name !== 'AbortError') { downloadFile(text, `jrewing-backup-${today()}.json`, 'application/json'); localStorage.setItem(BACKUP_KEY, Date.now()); toast('Backup downloaded'); } }
+    return;
+  }
+  downloadFile(text, `jrewing-backup-${today()}.json`, 'application/json');
+  localStorage.setItem(BACKUP_KEY, Date.now());
+  toast('Backup downloaded to your Downloads folder');
 }
 $('#importFile').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = '';
@@ -1063,7 +1140,8 @@ $('#importFile').addEventListener('change', async e => {
       const v = { full: await (await fetch(p.full)).blob(), thumb: await (await fetch(p.thumb)).blob() };
       await Photos.put(id, v); setThumb(id, v.thumb);
     }
-    closeSheet(); render(); toast('Backup restored');
+    localStorage.setItem(BACKUP_KEY, Date.now());
+    closeSheet(); render(); toast(`Backup restored: ${plural(db.recipes.length, 'recipe')}`);
   } catch { toast('That file is not a Jrewing backup'); }
 });
 
