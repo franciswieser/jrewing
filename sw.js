@@ -1,5 +1,5 @@
 // Network-first service worker: always fresh when online, fully usable offline.
-const CACHE = 'jrewing-v1';
+const CACHE = 'jrewing-v2';
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'
