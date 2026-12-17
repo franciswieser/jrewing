@@ -42,23 +42,24 @@ const P = {
   sort: 'M3 18h6v-2H3v2zM3 6v2h18V6H3zm0 7h12v-2H3v2z',
   cart: 'M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zM1 2v2h2l3.6 7.59-1.35 2.45c-.16.28-.25.61-.25.96 0 1.1.9 2 2 2h12v-2H7.42c-.14 0-.25-.11-.25-.25l.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.58-6.49A1 1 0 0 0 20 4H5.21l-.94-2H1zm16 16c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2z',
   book: 'M8.1 13.34l2.83-2.83L3.91 3.5c-1.56 1.56-1.56 4.09 0 5.66l4.19 4.18zm6.78-1.81c1.53.71 3.68.21 5.27-1.38 1.91-1.91 2.28-4.65.81-6.12-1.46-1.46-4.2-1.1-6.12.81-1.59 1.59-2.09 3.74-1.38 5.27L3.7 19.87l1.41 1.41L12 14.41l6.88 6.88 1.41-1.41L13.41 13l1.47-1.47z',
-  chart: 'M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z'
+  chart: 'M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z',
+  out: 'M11 9H9V2H7v7H5V2H3v7c0 2.12 1.66 3.84 3.75 3.97V22h2.5v-9.03C11.34 12.84 13 11.12 13 9V2h-2v7zm5-3v8h2.5v8H21V2c-2.76 0-5 2.24-5 4z'
 };
 const icon = (n, cls = '') => `<svg viewBox="0 0 24 24"${cls ? ` class="${cls}"` : ''}><path d="${P[n]}"/></svg>`;
 
 // ---------- storage ----------
 const KEY = 'jrewing.v1';
 const DEFAULT_SLOTS = [
-  { id: 'breakfast', name: 'Breakfast', time: '08:00', on: false },
+  { id: 'breakfast', name: 'Breakfast', time: '08:00', on: true },
   { id: 'lunch', name: 'Lunch', time: '12:30', on: true },
   { id: 'dinner', name: 'Dinner', time: '19:00', on: true }
 ];
 const defaultDb = () => ({
-  version: 2,
+  version: 3,
   tags: ['Main', 'Side', 'Salad'],
   ingredients: [],   // {id, name}
   recipes: [],       // {id, name, tags[], ingredientIds[], notes, fav, rating 0-5, createdAt}
-  plan: [],          // {id, date:'YYYY-MM-DD', slot, recipeId}
+  plan: [],          // {id, date:'YYYY-MM-DD', slot, recipeId} or {id, date, slot, out:true, place}
   shopping: { range: '7', from: '', to: '', checked: {}, extras: [] },
   settings: { slots: DEFAULT_SLOTS.map(s => ({ ...s })), gcalTimed: true }
 });
@@ -69,7 +70,8 @@ function migrate(d) {
   if (!Array.isArray(out.settings.slots) || !out.settings.slots.length) out.settings.slots = base.settings.slots;
   out.recipes.forEach(r => { r.fav = !!r.fav; r.rating = +r.rating || 0; r.tags ||= []; r.ingredientIds ||= []; });
   out.plan.forEach(p => { if (!p.slot) p.slot = 'dinner'; });
-  out.version = 2;
+  if ((d.version || 1) < 3) { const b = out.settings.slots.find(x => x.id === 'breakfast'); if (b) b.on = true; }
+  out.version = 3;
   return out;
 }
 function load() {
@@ -168,7 +170,11 @@ const slotDef = id => db.settings.slots.find(s => s.id === id) || { id, name: id
 const slotIdx = id => { const i = db.settings.slots.findIndex(s => s.id === id); return i < 0 ? 99 : i; };
 const activeSlots = () => db.settings.slots.filter(s => s.on);
 const bySlot = (a, b) => slotIdx(a.slot) - slotIdx(b.slot);
-const mealsOn = (date, slot) => db.plan.filter(p => p.date === date && (!slot || p.slot === slot) && rec(p.recipeId)).sort(bySlot);
+const validEntry = p => p.out || rec(p.recipeId);
+const entryName = p => p.out ? (p.place ? `Out: ${p.place}` : 'Eating out') : rec(p.recipeId).name;
+const mealsOn = (date, slot) => db.plan.filter(p => p.date === date && (!slot || p.slot === slot) && validEntry(p)).sort(bySlot);
+const outEntries = () => db.plan.filter(p => p.out && p.date <= today());
+const knownPlaces = () => [...new Set(db.plan.filter(p => p.out && p.place).map(p => p.place))].sort(cmp);
 const cookedEntries = () => db.plan.filter(p => p.date <= today() && rec(p.recipeId));
 function cookedInfo(recipeId) {
   const e = cookedEntries().filter(p => p.recipeId === recipeId).map(p => p.date).sort();
@@ -569,7 +575,7 @@ function renderCalendar() {
     const ds = ymd(d), meals = mealsOn(ds);
     cells.push(`<button class="cell press ${d.getMonth() !== m.getMonth() ? 'other' : ''} ${ds === t ? 'today' : ''} ${ds === ui.selDay ? 'sel' : ''}" data-day="${ds}">
       <span class="num">${d.getDate()}</span>
-      ${meals.slice(0, 2).map(p => `<span class="meal">${esc(rec(p.recipeId).name)}</span>`).join('')}
+      ${meals.slice(0, 2).map(p => `<span class="meal ${p.out ? 'out' : ''}">${esc(entryName(p))}</span>`).join('')}
       ${meals.length > 2 ? `<span class="more">+${meals.length - 2}</span>` : ''}
     </button>`);
   }
@@ -614,6 +620,11 @@ function renderDayPanel() {
           <button class="btn tonal press" data-addto="${sid}">${icon('add')}Add</button>
         </div>
         ${meals.length ? meals.map(p => {
+          if (p.out) return `<div class="meal-row">
+            <div class="thumb sm out">${icon('out')}</div>
+            <div class="grow" data-editout="${p.id}"><div class="name">Eating out</div>${p.place ? `<div class="tiny muted">${esc(p.place)}</div>` : ''}</div>
+            <button class="icon-btn press" data-rm="${p.id}" aria-label="Remove">${icon('close')}</button>
+          </div>`;
           const r = rec(p.recipeId);
           return `<div class="meal-row">
             ${thumbHtml(r, 'sm')}
@@ -634,11 +645,12 @@ function renderDayPanel() {
     <button class="btn outlined press" id="icsMonth">${icon('event')}Download month as .ics</button>`;
 
   el.onclick = e => {
-    const rm = e.target.closest('[data-rm]'), add = e.target.closest('[data-addto]'), g = e.target.closest('[data-gcal]'), o = e.target.closest('[data-open]');
+    const rm = e.target.closest('[data-rm]'), add = e.target.closest('[data-addto]'), g = e.target.closest('[data-gcal]'), o = e.target.closest('[data-open]'), eo = e.target.closest('[data-editout]');
     if (rm) { db.plan = db.plan.filter(p => p.id !== rm.dataset.rm); save(); renderCalendar(); }
     else if (add) openRecipePicker(d, add.dataset.addto);
     else if (g) window.open(gcalUrl(d, g.dataset.gcal), '_blank');
     else if (o) openRecipeDetail(o.dataset.open);
+    else if (eo) { const p = db.plan.find(x => x.id === eo.dataset.editout); openEatingOut(p.date, p.slot, p.id); }
   };
   $('#shopDay') && ($('#shopDay').onclick = () => { Object.assign(db.shopping, { range: 'custom', from: d, to: d }); save(); goTab('shopping'); });
   $('#shareDay') && ($('#shareDay').onclick = () => shareText(`Shopping for ${fmtDay(d)}:\n` + ings.map(i => `• ${i.name}`).join('\n')));
@@ -655,6 +667,10 @@ function openRecipePicker(date, slot) {
   const s = openSheet(`
     <h2>${esc(slotDef(slot).name)}</h2>
     <p class="muted small" style="margin:0">${esc(fmtDay(date, { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
+    <div class="rcard press" id="pickOut" role="button" tabindex="0" style="margin-top:16px">
+      <div class="thumb sm out">${icon('out')}</div>
+      <div class="body"><h3>Eating out</h3><div class="sub">Restaurant, friends, takeaway… – no cooking</div></div>
+    </div>
     <label class="searchbar" style="margin-top:12px">${icon('search')}<input type="search" id="pickSearch" placeholder="Search recipes or ingredients"></label>
     <div class="chips scroll" id="pickChips"></div>
     <div id="pickList"></div>
@@ -690,6 +706,7 @@ function openRecipePicker(date, slot) {
     chosen.forEach(recipeId => db.plan.push({ id: uid(), date, slot, recipeId }));
     save(); closeSheet(); render(); toast(`${plural(chosen.size, 'recipe')} added to ${slotDef(slot).name}`);
   };
+  $('#pickOut', s).onclick = () => openEatingOut(date, slot);
   $('#pickNew', s).onclick = () => openRecipeEditor(null, {
     presetName: norm($('#pickSearch', s).value),
     onSaved: r => { db.plan.push({ id: uid(), date, slot, recipeId: r.id }); save(); }
@@ -697,13 +714,42 @@ function openRecipePicker(date, slot) {
   renderChips(); renderList();
 }
 
+function openEatingOut(date, slot, entryId = null) {
+  const e = entryId ? db.plan.find(p => p.id === entryId) : null;
+  const places = knownPlaces();
+  const s = openSheet(`
+    <h2>Eating out</h2>
+    <p class="muted small" style="margin:0">${esc(slotDef(slot).name)} · ${esc(fmtDay(date, { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
+    <span class="label">Where? (optional)</span>
+    <input class="field" id="place" placeholder="e.g. Pizzeria Roma, at friends, canteen" value="${esc(e?.place || '')}" autocomplete="off" enterkeyhint="done">
+    ${places.length ? `<div class="chips" id="placeChips">${places.map(pl => `<button type="button" class="chip assist press" data-p="${esc(pl)}">${esc(pl)}</button>`).join('')}</div>` : ''}
+    <div class="actions">
+      ${e ? `<button class="btn text danger press" id="rmOut">${icon('del')}Remove</button>` : ''}<span class="spacer"></span>
+      <button class="btn text press" id="cancelOut">Cancel</button>
+      <button class="btn filled press" id="saveOut">Save</button>
+    </div>`);
+  const input = $('#place', s);
+  $('#placeChips', s) && ($('#placeChips', s).onclick = ev => { const b = ev.target.closest('[data-p]'); if (b) input.value = b.dataset.p; });
+  const commit = () => {
+    const place = norm(input.value);
+    if (e) e.place = place; else db.plan.push({ id: uid(), date, slot, out: true, place });
+    save(); closeSheet(); render();
+    toast(e ? 'Updated' : `Eating out added to ${slotDef(slot).name}`);
+  };
+  $('#saveOut', s).onclick = commit;
+  input.addEventListener('keydown', ev => { if (ev.key === 'Enter') commit(); });
+  $('#cancelOut', s).onclick = () => closeSheet();
+  $('#rmOut', s) && ($('#rmOut', s).onclick = () => { db.plan = db.plan.filter(p => p.id !== e.id); save(); closeSheet(); render(); });
+}
+
 // ---------- Google Calendar / ICS ----------
 const compact = s => s.replace(/-/g, '');
 function eventFor(date, slot) {
-  const meals = mealsOn(date, slot).map(p => rec(p.recipeId));
-  const title = `🍽 ${slotDef(slot).name}: ${meals.map(r => r.name).join(' + ')}`;
+  const entries = mealsOn(date, slot);
+  const meals = entries.filter(p => !p.out).map(p => rec(p.recipeId));
+  const title = `🍽 ${slotDef(slot).name}: ${entries.map(entryName).join(' + ')}`;
   const ingNames = [...new Set(meals.flatMap(r => r.ingredientIds.map(ingName)))].sort(cmp);
-  const details = meals.map(r => `${r.name}${r.tags.length ? ` (${r.tags.join(', ')})` : ''}`).join('\n')
+  const details = entries.map(p => p.out ? `Eating out${p.place ? ` at ${p.place}` : ''}` : `${rec(p.recipeId).name}${rec(p.recipeId).tags.length ? ` (${rec(p.recipeId).tags.join(', ')})` : ''}`).join('\n')
     + (ingNames.length ? `\n\nIngredients: ${ingNames.join(', ')}` : '');
   return { title, details };
 }
@@ -729,7 +775,7 @@ const fold = line => {
   out.push(cur); return out.join('\r\n');
 };
 function downloadIcs(from, to, filename) {
-  const groups = [...new Set(db.plan.filter(p => p.date >= from && p.date <= to && rec(p.recipeId)).map(p => `${p.date}|${p.slot}`))].sort();
+  const groups = [...new Set(db.plan.filter(p => p.date >= from && p.date <= to && validEntry(p)).map(p => `${p.date}|${p.slot}`))].sort();
   if (!groups.length) { toast('No meals planned in that range'); return; }
   const now = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -883,6 +929,8 @@ function renderStats() {
   const rated = db.recipes.filter(r => r.rating).sort((a, b) => b.rating - a.rating || cmp(a.name, b.name)).slice(0, 10);
   const favs = db.recipes.filter(r => r.fav);
 
+  const outs = outEntries().filter(p => p.date >= since);
+  const byPlace = {}; outs.forEach(p => { const k = p.place || 'Unspecified'; byPlace[k] = (byPlace[k] || 0) + 1; });
   const thisMonth = cookedEntries().filter(p => p.date >= t.slice(0, 8) + '01').length;
   const variety = entries.length ? Math.round((Object.keys(byRecipe).length / entries.length) * 100) : 0;
   const dowNames = [...Array(7)].map((_, i) => addDays(new Date(2024, 0, 1), i).toLocaleDateString(undefined, { weekday: 'short' }));
@@ -897,6 +945,8 @@ function renderStats() {
       <div class="tile"><div class="v">${db.recipes.length}</div><div class="k">Recipes · ${plural(favs.length, 'favorite')}</div></div>
       <div class="tile"><div class="v">${db.ingredients.length}</div><div class="k">Known ingredients</div></div>
       <div class="tile"><div class="v">${thisMonth}</div><div class="k">Dishes this month</div></div>
+      <div class="tile"><div class="v">${outs.length}</div><div class="k">Meals eaten out</div></div>
+      <div class="tile"><div class="v">${entries.length + outs.length ? Math.round(entries.length / (entries.length + outs.length) * 100) : 0}%</div><div class="k">Home-cooked share</div></div>
       <div class="tile"><div class="v">${current}<span class="small muted"> / ${longest}</span></div><div class="k">Day streak (now / best)</div></div>
     </div>
     ${entries.length ? `<p class="muted small">Variety: ${variety}% of cooked dishes were different recipes.</p>` : ''}
@@ -913,6 +963,8 @@ function renderStats() {
 
     <div class="section-title">By meal</div>
     ${barList(Object.entries(bySlotCount).sort((a, b) => slotIdx(a[0]) - slotIdx(b[0])).map(([k, v]) => ({ k: slotDef(k).name, v })))}
+
+    ${outs.length ? `<div class="section-title">Where you ate out</div>${barList(top(byPlace, k => k))}` : ''}
 
     <div class="section-title">By tag</div>
     ${barList(top(byTag, k => k, 20))}

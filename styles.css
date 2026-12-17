@@ -244,7 +244,9 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--primary); 
   background: var(--primary-container); color: var(--on-primary-container);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.cell .meal.out { background: var(--tertiary-container); color: var(--on-tertiary-container); }
 .cell.sel .meal { background: var(--surface); }
+.thumb.out { background: var(--tertiary-container); color: var(--on-tertiary-container); }
 .cell .more { font-size: 10px; color: var(--on-surface-variant); }
 
 .day h2 { font-size: 22px; line-height: 28px; margin: 24px 0 4px; }
